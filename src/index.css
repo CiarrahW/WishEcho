@@ -1368,3 +1368,24 @@ select:focus-visible {
     font-size: 48px;
   }
 }
+
+/* Keep the illustration in its own visual corner at narrow widths. */
+@container app (max-width: 739px) {
+  .hero-orbit {
+    width: 124px;
+    height: 110px;
+    right: 1px;
+    top: 2px;
+  }
+}
+@container app (max-width: 350px) {
+  .hero-orbit {
+    width: 98px;
+    height: 88px;
+    right: -3px;
+    opacity: 0.86;
+  }
+  .hero h1 {
+    font-size: 30px;
+  }
+}
