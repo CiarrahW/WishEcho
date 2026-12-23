@@ -1,315 +1,564 @@
-import React, { useEffect, useState } from 'react';
-import { Category, User, Wish, Goal } from './types';
-import { getEchoWishes } from './utils/echoFilter';
-import { Header } from './components/Header';
-import { WishCard } from './components/WishCard';
-import { SubmitWishForm } from './components/SubmitWishForm';
-import { AuthForm } from './components/AuthForm';
-import { GoalDashboard } from './components/GoalDashboard';
-import { motion, AnimatePresence } from 'motion/react';
-import { Filter, Target, Radio } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from "react";
+import type { AgeRange, Category, Goal, User, Wish } from "./types";
+import { ageRangeLabels, getEchoWishes } from "./utils/echoFilter";
+import { AuthForm } from "./components/AuthForm";
+import { GoalDashboard } from "./components/GoalDashboard";
+import { demoUser, demoWishes, demoGoals, makeDemoGoal } from "./demoData";
+import {
+  ArrowRight,
+  CloudSun,
+  BookOpen,
+  Compass,
+  Heart,
+  Leaf,
+  LogOut,
+  Plus,
+  Sparkles,
+  Target,
+  Briefcase,
+  Mountain,
+  CircleCheck,
+  X,
+} from "lucide-react";
+
+const cats: Category[] = [
+  "CREATIVITY",
+  "CAREER",
+  "PERSONAL_GROWTH",
+  "ADVENTURE",
+  "RELATIONSHIPS",
+  "HEALTH",
+];
+const catLabel: Record<Category, string> = {
+  CAREER: "Career",
+  RELATIONSHIPS: "Relationships",
+  ADVENTURE: "Adventure",
+  PERSONAL_GROWTH: "Growth",
+  CREATIVITY: "Creativity",
+  HEALTH: "Wellbeing",
+};
+const catIcon = {
+  CAREER: Briefcase,
+  RELATIONSHIPS: Heart,
+  ADVENTURE: Mountain,
+  PERSONAL_GROWTH: Leaf,
+  CREATIVITY: Sparkles,
+  HEALTH: BookOpen,
+};
+const params = new URLSearchParams(window.location.search);
+const demoAtStart = params.get("demo") === "1";
+const initialView = params.get("view") === "goals" ? "goals" : "feed";
+const phonePreview = params.get("preview") === "phone";
+type View = "feed" | "goals" | "create";
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [wishes, setWishes] = useState<Wish[]>([]);
-  const [goals, setGoals] = useState<Goal[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [selectedCategory, setSelectedCategory] = useState<Category | 'ALL'>('ALL');
-  const [currentView, setCurrentView] = useState<'feed' | 'goals'>('feed');
-
-  const categories: Category[] = [
-    'CAREER', 'RELATIONSHIPS', 'ADVENTURE', 'PERSONAL_GROWTH', 'CREATIVITY', 'HEALTH'
-  ];
-
-  const fetchUser = async () => {
-    const token = localStorage.getItem('token');
-    if (!token) {
-      setIsLoading(false);
-      return;
-    }
-
+  const [demo, setDemo] = useState(demoAtStart),
+    [user, setUser] = useState<User | null>(demoAtStart ? demoUser : null),
+    [wishes, setWishes] = useState<Wish[]>(demoAtStart ? demoWishes : []),
+    [goals, setGoals] = useState<Goal[]>(demoAtStart ? demoGoals : []);
+  const [loading, setLoading] = useState(!demoAtStart),
+    [view, setView] = useState<View>(initialView),
+    [filter, setFilter] = useState<Category | "ALL">("ALL"),
+    [error, setError] = useState("");
+  const [pursuing, setPursuing] = useState<string | null>(null);
+  const [content, setContent] = useState(""),
+    [category, setCategory] = useState<Category>("PERSONAL_GROWTH"),
+    [age, setAge] = useState<AgeRange>("TWENTIES"),
+    [submitting, setSubmitting] = useState(false),
+    [notice, setNotice] = useState("");
+  function setTab(v: View) {
+    setView(v);
+    setNotice("");
+    setError("");
+    if (v === "create" && user) setAge(user.ageRange);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+  async function loadWishes() {
     try {
-      const res = await fetch('/api/me', {
-        headers: { 'Authorization': `Bearer ${token}` }
+      const res = await fetch("/api/wishes");
+      if (!res.ok) throw new Error("Could not load echoes.");
+      setWishes(await res.json());
+    } catch {
+      setError("Could not load echoes. Please try again.");
+    }
+  }
+  async function loadGoals(token = localStorage.getItem("token")) {
+    if (!token) return;
+    try {
+      const res = await fetch("/api/goals", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      if (!res.ok) throw new Error();
+      setGoals(await res.json());
+    } catch {
+      setError("Could not load goals. Please try again.");
+    }
+  }
+  async function loadUser() {
+    setLoading(true);
+    const token = localStorage.getItem("token");
+    try {
+      if (!token) return;
+      const res = await fetch("/api/me", {
+        headers: { Authorization: "Bearer " + token },
       });
       if (res.ok) {
-        const user = await res.json();
-        setCurrentUser(user);
-        setIsAuthenticated(true);
-        fetchWishes();
-        fetchGoals(token);
-      } else {
-        localStorage.removeItem('token');
-        setIsAuthenticated(false);
+        setUser(await res.json());
+        void loadWishes();
+        void loadGoals(token);
+      } else if (
+        res.status === 401 ||
+        res.status === 403 ||
+        res.status === 404
+      ) {
+        localStorage.removeItem("token");
       }
-    } catch (error) {
-      console.error('Failed to fetch user:', error);
+    } catch {
+      setError("Could not load your account. Please sign in again.");
     } finally {
-      setIsLoading(false);
+      setLoading(false);
     }
-  };
-
-  const fetchWishes = async () => {
-    try {
-      const res = await fetch('/api/wishes');
-      if (res.ok) {
-        const allWishes = await res.json();
-        setWishes(allWishes);
-      }
-    } catch (error) {
-      console.error('Failed to fetch wishes:', error);
-    }
-  };
-
-  const fetchGoals = async (token?: string) => {
-    const t = token || localStorage.getItem('token');
-    if (!t) return;
-    try {
-      const res = await fetch('/api/goals', {
-        headers: { 'Authorization': `Bearer ${t}` }
-      });
-      if (res.ok) {
-        const allGoals = await res.json();
-        setGoals(allGoals);
-      }
-    } catch (error) {
-      console.error('Failed to fetch goals:', error);
-    }
-  };
-
+  }
   useEffect(() => {
-    fetchUser();
+    if (!demoAtStart) void loadUser();
   }, []);
-
-  const handleLogin = (token: string, user: User) => {
-    setCurrentUser(user);
-    setIsAuthenticated(true);
-    fetchWishes();
-    fetchGoals(token);
+  const login = (token: string, u: User) => {
+    setUser(u);
+    setDemo(false);
+    setError("");
+    setTab("feed");
+    void loadWishes();
+    void loadGoals(token);
   };
-
-  const handleLogout = () => {
-    localStorage.removeItem('token');
-    setCurrentUser(null);
-    setIsAuthenticated(false);
+  function startDemo() {
+    setDemo(true);
+    setUser(demoUser);
+    setWishes([...demoWishes]);
+    setGoals([...demoGoals]);
+    setFilter("ALL");
+    setTab("feed");
+  }
+  function signOut() {
+    setUser(null);
     setWishes([]);
     setGoals([]);
-    setCurrentView('feed');
-  };
-
-  const handlePursueWish = async (wishId: string) => {
-    const token = localStorage.getItem('token');
-    if (!token) return;
-
-    try {
-      const res = await fetch('/api/goals', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({ wishId })
-      });
-
-      if (res.ok) {
-        fetchGoals(token);
-        setCurrentView('goals');
-      }
-    } catch (error) {
-      console.error('Failed to pursue wish:', error);
+    setError("");
+    setFilter("ALL");
+    setTab("feed");
+    if (demo) {
+      setDemo(false);
+      const url = new URL(location.href);
+      url.searchParams.delete("demo");
+      url.searchParams.delete("view");
+      history.replaceState(null, "", url);
+      void loadUser();
+    } else localStorage.removeItem("token");
+  }
+  async function pursue(wish: Wish) {
+    if (goals.some((g) => g.wishId === wish.id)) {
+      setTab("goals");
+      return;
     }
-  };
-
-  if (isLoading) {
+    if (demo) {
+      setGoals((g) => [makeDemoGoal(wish), ...g]);
+      setTab("goals");
+      return;
+    }
+    const token = localStorage.getItem("token");
+    if (!token) return;
+    setPursuing(wish.id);
+    try {
+      const res = await fetch("/api/goals", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ wishId: wish.id }),
+      });
+      if (!res.ok)
+        throw new Error("Could not add this goal. Please try again.");
+      await loadGoals(token);
+      setTab("goals");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Please try again.");
+    } finally {
+      setPursuing(null);
+    }
+  }
+  async function submitWish(e: FormEvent) {
+    e.preventDefault();
+    if (!content.trim() || !user) return;
+    setSubmitting(true);
+    setError("");
+    try {
+      if (demo) {
+        const w: Wish = {
+          id: crypto.randomUUID(),
+          content: content.trim(),
+          category,
+          ageRange: age,
+          status: "ACTIVE",
+          authorId: "demo",
+          createdAt: new Date().toISOString(),
+        };
+        setWishes((ws) => [w, ...ws]);
+      } else {
+        const res = await fetch("/api/wishes", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + localStorage.getItem("token"),
+          },
+          body: JSON.stringify({ content, category, ageRange: age }),
+        });
+        if (!res.ok)
+          throw new Error("Could not save your wish. Please try again.");
+        await loadWishes();
+      }
+      setContent("");
+      setNotice(
+        demo
+          ? "Sample wish saved for this demo session."
+          : "Your echo has been shared.",
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+  if (loading)
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[var(--color-bg)]">
-        <div className="w-12 h-12 border-4 border-[var(--color-surface-light)] border-t-[var(--color-accent)] rounded-full animate-spin" />
+      <div className="loading">
+        <span className="brand-symbol">
+          <CloudSun size={24} />
+        </span>
+        <p>Finding your echoes…</p>
       </div>
     );
-  }
-
-  if (!isAuthenticated) {
-    return <AuthForm onLogin={handleLogin} />;
-  }
-
-  // Apply the Echo Filter: only show wishes from younger age groups
-  let echoWishes = currentUser ? getEchoWishes(currentUser.ageRange, wishes) : [];
-  
-  // Apply Category Filter
-  if (selectedCategory !== 'ALL') {
-    echoWishes = echoWishes.filter(w => w.category === selectedCategory);
-  }
-
-  return (
-    <div className="min-h-screen bg-[var(--color-bg)] text-[var(--color-text)] font-sans selection:bg-[var(--color-violet)]/30 relative overflow-x-hidden">
-      {/* Soft background gradients */}
-      <div className="fixed top-0 left-0 w-full h-full pointer-events-none z-0">
-        <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-[var(--color-violet)]/10 rounded-full blur-[120px]" />
-        <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-[var(--color-accent)]/5 rounded-full blur-[120px]" />
+  if (!user)
+    return (
+      <div className={phonePreview ? "phone-shell" : "root-shell"}>
+        <AuthForm onLogin={login} onDemo={startDemo} />
       </div>
-
-      <Header currentUser={currentUser} onLogout={handleLogout} />
-      
-      <main className="max-w-7xl mx-auto px-6 py-12 md:py-16 relative z-10">
-        
-        {/* Navigation Tabs */}
-        <div className="flex justify-center mb-12">
-          <div className="bg-[var(--color-surface)] p-1.5 rounded-full border border-[var(--color-surface-light)] shadow-sm flex gap-2">
+    );
+  const echoes = getEchoWishes(user.ageRange, wishes).filter(
+    (w) => filter === "ALL" || w.category === filter,
+  );
+  const active = goals.filter((g) => g.status === "IN_PROGRESS").length;
+  return (
+    <div className={phonePreview ? "phone-shell" : "root-shell"}>
+      <div className="app-shell">
+        <header className="app-header">
+          <button
+            className="brand"
+            onClick={() => setTab("feed")}
+            aria-label="WishEcho home"
+          >
+            <span className="brand-symbol">
+              <CloudSun size={20} />
+            </span>
+            WishEcho<span className="brand-dot">.</span>
+          </button>
+          <div className="header-right">
+            {demo && <span className="demo-badge">DEMO</span>}
+            <span className="avatar" aria-label={user.name || "User"}>
+              {(user.name || "U").charAt(0).toUpperCase()}
+            </span>
             <button
-              onClick={() => setCurrentView('feed')}
-              className={`px-6 py-2.5 rounded-full text-sm font-medium transition-all flex items-center gap-2 ${
-                currentView === 'feed'
-                  ? 'bg-[var(--color-accent)] text-[var(--color-bg)] shadow-md'
-                  : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
-              }`}
+              className="icon-button"
+              onClick={signOut}
+              aria-label={demo ? "Exit demo" : "Sign out"}
+              title={demo ? "Exit demo" : "Sign out"}
             >
-              <Radio size={16} />
-              Echo Feed
-            </button>
-            <button
-              onClick={() => setCurrentView('goals')}
-              className={`px-6 py-2.5 rounded-full text-sm font-medium transition-all flex items-center gap-2 ${
-                currentView === 'goals'
-                  ? 'bg-[var(--color-accent)] text-[var(--color-bg)] shadow-md'
-                  : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
-              }`}
-            >
-              <Target size={16} />
-              My Goals
-              {goals.filter(g => g.status === 'IN_PROGRESS').length > 0 && (
-                <span className={`ml-1 flex h-5 w-5 items-center justify-center rounded-full text-[10px] ${
-                  currentView === 'goals' ? 'bg-[var(--color-bg)] text-[var(--color-accent)]' : 'bg-[var(--color-accent)] text-[var(--color-bg)]'
-                }`}>
-                  {goals.filter(g => g.status === 'IN_PROGRESS').length}
-                </span>
-              )}
+              <LogOut size={18} />
             </button>
           </div>
-        </div>
-
-        <AnimatePresence mode="wait">
-          {currentView === 'feed' ? (
-            <motion.div
-              key="feed"
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
-              transition={{ duration: 0.4 }}
-              className="grid grid-cols-1 lg:grid-cols-12 gap-12"
-            >
-              {/* Left Column: Intro & Form */}
-              <div className="lg:col-span-4 space-y-12">
-                <motion.div 
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.6 }}
-                >
-                  <h2 className="font-serif text-5xl md:text-6xl leading-[1.1] font-light tracking-tight mb-6 text-[var(--color-text)]">
-                    Listen to the <br />
-                    <span className="italic text-[var(--color-violet-light)]">echoes</span> of <br />
-                    yesterday.
-                  </h2>
-                  <p className="text-[var(--color-text-muted)] leading-relaxed text-lg mb-8 max-w-md">
-                    Rediscover forgotten dreams. These are wishes from people in life stages you've already passed. What advice would you give them? What dreams did you leave behind?
-                  </p>
-                </motion.div>
-
-                {currentUser && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.6, delay: 0.2 }}
+        </header>
+        <div className="app-body">
+          <main className="main-area">
+            {error && (
+              <div className="error notice" role="alert">
+                {error}
+                <button onClick={() => setError("")} aria-label="Dismiss error">
+                  <X size={16} />
+                </button>
+              </div>
+            )}
+            {view === "feed" && (
+              <>
+                <section className="hero">
+                  <div className="hero-orbit" aria-hidden="true">
+                    <svg viewBox="0 0 160 140" fill="none">
+                      <circle cx="114" cy="38" r="23" fill="#F4D579" />
+                      <circle
+                        cx="114"
+                        cy="38"
+                        r="29"
+                        stroke="#E5B954"
+                        strokeDasharray="2 6"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d="M35 77c-12 0-20-8-20-17 0-11 8-19 20-20 5-17 18-26 32-26 17 0 30 11 34 27 15-2 26 7 26 20 0 10-9 18-21 18H35Z"
+                        fill="#FFFEF8"
+                        stroke="#E2D8BF"
+                        strokeWidth="1.2"
+                      />
+                      <path
+                        d="M58 94c-9 0-15-6-15-13 0-8 7-14 15-14 4-11 13-17 23-17 12 0 21 8 24 18 9-1 17 6 17 14s-7 13-15 13H58Z"
+                        fill="#DDECF1"
+                        stroke="#C6DCE2"
+                        strokeWidth="1.1"
+                      />
+                      <path
+                        d="M31 103c12 9 26 10 39 4m-33 12c13 5 27 4 37-2"
+                        stroke="#8FAFAC"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                      />
+                      <circle cx="22" cy="29" r="2.5" fill="#D99F83" />
+                      <circle cx="136" cy="100" r="2.8" fill="#A8BBA0" />
+                      <path
+                        d="M140 12v11m-6-5.5h12M13 117v8m-4-4h8"
+                        stroke="#C7A766"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                  </div>
+                  <div className="hero-copy">
+                    <span className="eyebrow light">
+                      A LITTLE BIT OF YESTERDAY
+                    </span>
+                    <h1>
+                      Old dreams,
+                      <br />
+                      <em>new beginnings.</em>
+                    </h1>
+                    <p>
+                      Rediscover wishes from earlier life stages, and give them
+                      another little chance.
+                    </p>
+                  </div>
+                  <button className="hero-cta" onClick={() => setTab("create")}>
+                    Start with a wish <ArrowRight size={15} />
+                  </button>
+                </section>
+                <div className="section-heading feed-heading">
+                  <div>
+                    <span className="eyebrow">A WISH TO KEEP</span>
+                    <h2>Echoes for you</h2>
+                  </div>
+                  <span className="muted count">
+                    {echoes.length} {echoes.length === 1 ? "echo" : "echoes"}
+                  </span>
+                </div>
+                <div className="filters" aria-label="Filter by theme">
+                  <button
+                    aria-pressed={filter === "ALL"}
+                    className={filter === "ALL" ? "selected" : ""}
+                    onClick={() => setFilter("ALL")}
                   >
-                    <SubmitWishForm currentUser={currentUser} onWishSubmitted={fetchWishes} />
-                  </motion.div>
-                )}
-              </div>
-
-              {/* Middle Column: Filter Sidebar */}
-              <div className="lg:col-span-2">
-                <div className="sticky top-32">
-                  <div className="flex items-center gap-2 mb-6 text-[var(--color-text-muted)]">
-                    <Filter size={16} />
-                    <h3 className="text-sm font-medium uppercase tracking-wider">Filters</h3>
-                  </div>
-                  
-                  <div className="flex flex-col gap-2">
+                    All
+                  </button>
+                  {cats.map((c) => (
                     <button
-                      onClick={() => setSelectedCategory('ALL')}
-                      className={`text-left px-4 py-3 rounded-xl text-sm font-medium transition-all ${
-                        selectedCategory === 'ALL' 
-                          ? 'bg-[var(--color-surface)] text-[var(--color-accent)] border border-[var(--color-surface-light)]' 
-                          : 'text-[var(--color-text-muted)] hover:bg-[var(--color-surface)]/50 hover:text-[var(--color-text)] border border-transparent'
-                      }`}
+                      key={c}
+                      aria-pressed={filter === c}
+                      className={filter === c ? "selected" : ""}
+                      onClick={() => setFilter(c)}
                     >
-                      All Echoes
+                      {catLabel[c]}
                     </button>
-                    {categories.map((cat) => (
-                      <button
-                        key={cat}
-                        onClick={() => setSelectedCategory(cat)}
-                        className={`text-left px-4 py-3 rounded-xl text-sm font-medium transition-all ${
-                          selectedCategory === cat 
-                            ? 'bg-[var(--color-surface)] text-[var(--color-accent)] border border-[var(--color-surface-light)]' 
-                            : 'text-[var(--color-text-muted)] hover:bg-[var(--color-surface)]/50 hover:text-[var(--color-text)] border border-transparent'
-                        }`}
-                      >
-                        {cat.replace('_', ' ')}
-                      </button>
-                    ))}
+                  ))}
+                </div>
+                <div className="feed-grid">
+                  {echoes.map((w) => {
+                    const Icon = catIcon[w.category] || Sparkles;
+                    const saved = goals.some((g) => g.wishId === w.id);
+                    return (
+                      <article className="wish-card" key={w.id}>
+                        <div className="card-meta">
+                          <span
+                            className={
+                              "category-icon cat-" + w.category.toLowerCase()
+                            }
+                          >
+                            <Icon size={17} />
+                          </span>
+                          <div className="meta-text">
+                            <strong>{catLabel[w.category]}</strong>
+                            <span>
+                              {ageRangeLabels[w.ageRange]} ·{" "}
+                              {demo ? "Sample wish" : "Echo"}
+                            </span>
+                          </div>
+                          <span className="quote-mark" aria-hidden="true">
+                            “
+                          </span>
+                        </div>
+                        <h3>{w.content}</h3>
+                        <div className="wish-bottom">
+                          <button
+                            className="text-action"
+                            onClick={() => pursue(w)}
+                            disabled={pursuing === w.id}
+                          >
+                            {saved ? (
+                              <>
+                                <CircleCheck size={16} /> In your goals
+                              </>
+                            ) : (
+                              <>
+                                Make it my goal <ArrowRight size={16} />
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+                {!echoes.length && (
+                  <div className="empty">
+                    <Compass size={28} />
+                    <h3>It's quiet here for now.</h3>
+                    <p>Try another theme to discover more echoes.</p>
+                    <button
+                      className="secondary"
+                      onClick={() => setFilter("ALL")}
+                    >
+                      See all echoes
+                    </button>
                   </div>
-                </div>
-              </div>
-
-              {/* Right Column: The Echoes (Filtered Wishes) */}
-              <div className="lg:col-span-6">
-                <div className="flex items-center justify-between mb-8">
-                  <h3 className="font-serif text-2xl text-[var(--color-text)]">Echoes from the past</h3>
-                  <div className="text-xs font-medium uppercase tracking-widest text-[var(--color-violet-light)] bg-[var(--color-surface)] px-3 py-1 rounded-full border border-[var(--color-surface-light)]">
-                    {echoWishes.length} wishes found
-                  </div>
-                </div>
-
-                <div className="space-y-6">
-                  <AnimatePresence mode="popLayout">
-                    {echoWishes.length > 0 ? (
-                      echoWishes.map((wish, index) => (
-                        <WishCard 
-                          key={wish.id} 
-                          wish={wish} 
-                          index={index} 
-                          onPursue={() => handlePursueWish(wish.id)}
-                        />
-                      ))
-                    ) : (
-                      <motion.div 
-                        initial={{ opacity: 0, scale: 0.95 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.95 }}
-                        className="bg-[var(--color-surface)]/50 rounded-3xl p-12 text-center border border-[var(--color-surface-light)] border-dashed backdrop-blur-sm"
-                      >
-                        <p className="font-serif text-xl text-[var(--color-violet-light)] mb-2">The echo is quiet.</p>
-                        <p className="text-[var(--color-text-muted)] text-sm">No wishes found for this category from younger age groups.</p>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-              </div>
-            </motion.div>
-          ) : (
-            <motion.div
-              key="goals"
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
-              transition={{ duration: 0.4 }}
+                )}
+              </>
+            )}
+            {view === "goals" && (
+              <GoalDashboard
+                goals={goals}
+                demo={demo}
+                onGoalUpdate={loadGoals}
+                onDemoToggle={(g) =>
+                  setGoals((gs) =>
+                    gs.map((x) =>
+                      x.id === g.id
+                        ? {
+                            ...x,
+                            status:
+                              x.status === "COMPLETED"
+                                ? "IN_PROGRESS"
+                                : "COMPLETED",
+                          }
+                        : x,
+                    ),
+                  )
+                }
+                onDiscover={() => setTab("feed")}
+              />
+            )}
+            {view === "create" && (
+              <section className="composer">
+                <span className="eyebrow">A LETTER TO THE FUTURE</span>
+                <h1>
+                  Leave an <em>echo.</em>
+                </h1>
+                <p className="muted">
+                  What is something you hope to do, learn, or become?
+                </p>
+                <form className="composer-form" onSubmit={submitWish}>
+                  <label>
+                    Your wish
+                    <textarea
+                      required
+                      value={content}
+                      onChange={(e) => setContent(e.target.value)}
+                      placeholder="I wish to…"
+                      rows={5}
+                    />
+                  </label>
+                  <label>
+                    Theme
+                    <select
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value as Category)}
+                    >
+                      {cats.map((c) => (
+                        <option key={c} value={c}>
+                          {catLabel[c]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Life stage
+                    <select
+                      value={age}
+                      onChange={(e) => setAge(e.target.value as AgeRange)}
+                    >
+                      {Object.entries(ageRangeLabels).map(([key, label]) => (
+                        <option key={key} value={key}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    className="primary wide"
+                    disabled={submitting || !content.trim()}
+                  >
+                    {submitting ? "Saving…" : "Share this wish"}
+                    <ArrowRight size={17} />
+                  </button>
+                  {notice && (
+                    <p role="status" className="success">
+                      {notice}
+                    </p>
+                  )}
+                </form>
+              </section>
+            )}
+          </main>
+          <nav className="bottom-nav" aria-label="Main navigation">
+            <button
+              aria-current={view === "feed" ? "page" : undefined}
+              className={view === "feed" ? "active" : ""}
+              onClick={() => setTab("feed")}
             >
-              <GoalDashboard goals={goals} onGoalUpdate={() => fetchGoals()} />
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </main>
+              <Compass size={22} />
+              <span>Discover</span>
+            </button>
+            <button
+              aria-current={view === "create" ? "page" : undefined}
+              className={"create-nav " + (view === "create" ? "active" : "")}
+              onClick={() => setTab("create")}
+            >
+              <span className="plus-circle">
+                <Plus size={24} />
+              </span>
+              <span>New echo</span>
+            </button>
+            <button
+              aria-current={view === "goals" ? "page" : undefined}
+              className={view === "goals" ? "active" : ""}
+              onClick={() => setTab("goals")}
+            >
+              <span className="nav-icon">
+                <Target size={22} />
+                {active > 0 && <i>{active}</i>}
+              </span>
+              <span>My goals</span>
+            </button>
+          </nav>
+        </div>
+        {demo && (
+          <footer className="demo-footer">
+            Interactive demo · fictional content · no account or AI API calls
+          </footer>
+        )}
+      </div>
     </div>
   );
 }

@@ -1,156 +1,219 @@
-import React, { useState } from 'react';
-import { motion } from 'motion/react';
-import { AgeRange } from '../types';
-import { ageRangeLabels } from '../utils/echoFilter';
-import { Sparkles } from 'lucide-react';
+import React, { useState } from "react";
+import { ArrowRight, CloudSun, Sparkles } from "lucide-react";
+import type { AgeRange, User } from "../types";
+import { ageRangeLabels } from "../utils/echoFilter";
 
-interface AuthFormProps {
-  onLogin: (token: string, user: any) => void;
-}
-
-export function AuthForm({ onLogin }: AuthFormProps) {
-  const [isLogin, setIsLogin] = useState(true);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
-  const [ageRange, setAgeRange] = useState<AgeRange>('TWENTIES');
-  const [error, setError] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-
-  const handleSubmit = async (e: React.FormEvent) => {
+export function AuthForm({
+  onLogin,
+  onDemo,
+}: {
+  onLogin: (token: string, user: User) => void;
+  onDemo: () => void;
+}) {
+  const [isLogin, setLogin] = useState(true),
+    [email, setEmail] = useState(""),
+    [password, setPassword] = useState(""),
+    [name, setName] = useState("");
+  const [ageRange, setAge] = useState<AgeRange>("TWENTIES"),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setError('');
-    setIsLoading(true);
-
-    const endpoint = isLogin ? '/api/auth/login' : '/api/auth/signup';
-    const body = isLogin 
-      ? { email, password } 
-      : { email, password, name, ageRange };
-
+    setError("");
+    setBusy(true);
     try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-
+      const res = await fetch(
+        isLogin ? "/api/auth/login" : "/api/auth/signup",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            isLogin ? { email, password } : { email, password, name, ageRange },
+          ),
+        },
+      );
       const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(data.error || 'Authentication failed');
-      }
-
-      localStorage.setItem('token', data.token);
+      if (!res.ok || !data.token || !data.user)
+        throw new Error(data.error || "Unable to sign in right now.");
+      localStorage.setItem("token", data.token);
       onLogin(data.token, data.user);
-    } catch (err: any) {
-      setError(err.message);
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : "Something went wrong. Please try again.",
+      );
     } finally {
-      setIsLoading(false);
+      setBusy(false);
     }
-  };
-
+  }
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 relative overflow-hidden">
-      {/* Soft background gradients */}
-      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-[var(--color-violet)]/20 rounded-full blur-[100px]" />
-      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-[var(--color-accent)]/10 rounded-full blur-[100px]" />
-
-      <motion.div 
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-md bg-[var(--color-surface)]/80 backdrop-blur-xl p-8 rounded-3xl border border-[var(--color-surface-light)] shadow-2xl relative z-10"
-      >
-        <div className="flex justify-center mb-8">
-          <div className="w-12 h-12 rounded-full bg-[var(--color-surface-light)] flex items-center justify-center text-[var(--color-accent)]">
-            <Sparkles size={24} />
-          </div>
+    <div className="auth-layout">
+      <section className="auth-intro">
+        <div className="brand auth-brand">
+          <span className="brand-symbol">
+            <CloudSun size={20} />
+          </span>{" "}
+          WishEcho<span className="brand-dot">.</span>
         </div>
-
-        <h2 className="font-serif text-3xl text-center mb-2 font-medium">
-          {isLogin ? 'Welcome back' : 'Join the Echo'}
-        </h2>
-        <p className="text-center text-[var(--color-text-muted)] text-sm mb-8">
-          {isLogin ? 'Listen to the echoes of yesterday.' : 'Share your dreams with the future.'}
-        </p>
-
-        {error && (
-          <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-3 rounded-xl text-sm mb-6 text-center">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {!isLogin && (
-            <>
-              <div>
-                <label className="block text-xs font-medium text-[var(--color-text-muted)] uppercase tracking-wider mb-1.5">Name</label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full bg-[var(--color-bg)] border border-[var(--color-surface-light)] rounded-xl px-4 py-3 text-[var(--color-text)] focus:outline-none focus:border-[var(--color-violet)] transition-colors"
-                  placeholder="How should we call you?"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[var(--color-text-muted)] uppercase tracking-wider mb-1.5">Current Life Stage</label>
-                <select
-                  value={ageRange}
-                  onChange={(e) => setAgeRange(e.target.value as AgeRange)}
-                  className="w-full bg-[var(--color-bg)] border border-[var(--color-surface-light)] rounded-xl px-4 py-3 text-[var(--color-text)] focus:outline-none focus:border-[var(--color-violet)] transition-colors appearance-none"
-                >
-                  {Object.entries(ageRangeLabels).map(([key, label]) => (
-                    <option key={key} value={key}>{label}</option>
-                  ))}
-                </select>
-              </div>
-            </>
-          )}
-
-          <div>
-            <label className="block text-xs font-medium text-[var(--color-text-muted)] uppercase tracking-wider mb-1.5">Email</label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full bg-[var(--color-bg)] border border-[var(--color-surface-light)] rounded-xl px-4 py-3 text-[var(--color-text)] focus:outline-none focus:border-[var(--color-violet)] transition-colors"
-              placeholder="you@example.com"
+        <div className="auth-orbit" aria-hidden="true">
+          <svg viewBox="0 0 250 220" fill="none">
+            <circle cx="172" cy="62" r="39" fill="#F4D379" />
+            <circle
+              cx="172"
+              cy="62"
+              r="47"
+              stroke="#D5B45C"
+              strokeDasharray="3 8"
+              strokeLinecap="round"
             />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[var(--color-text-muted)] uppercase tracking-wider mb-1.5">Password</label>
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full bg-[var(--color-bg)] border border-[var(--color-surface-light)] rounded-xl px-4 py-3 text-[var(--color-text)] focus:outline-none focus:border-[var(--color-violet)] transition-colors"
-              placeholder="••••••••"
+            <path
+              d="M44 126c-21 0-32-13-32-27 0-19 14-32 33-32 8-29 29-44 52-44 30 0 52 20 59 44 25-2 41 14 41 34 0 16-13 25-33 25H44Z"
+              fill="#FFFEF8"
+              stroke="#E2D8BF"
+              strokeWidth="1.2"
             />
-          </div>
-
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="w-full bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-[var(--color-bg)] font-medium py-3 rounded-xl transition-colors mt-6 disabled:opacity-50"
-          >
-            {isLoading ? 'Please wait...' : (isLogin ? 'Sign In' : 'Create Account')}
-          </button>
-        </form>
-
-        <div className="mt-6 text-center">
-          <button
-            type="button"
-            onClick={() => { setIsLogin(!isLogin); setError(''); }}
-            className="text-sm text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors"
-          >
-            {isLogin ? "Don't have an account? Sign up" : "Already have an account? Sign in"}
-          </button>
+            <path
+              d="M70 156c-15 0-25-9-25-22s11-23 25-23c7-18 22-28 41-28 19 0 35 13 40 29 16-1 28 9 28 23s-12 21-25 21H70Z"
+              fill="#DDECF1"
+              stroke="#C6DCE2"
+              strokeWidth="1.1"
+            />
+            <path
+              d="M37 174c15 12 34 13 54 4m-45 21c20 7 39 5 51-2"
+              stroke="#8FAFAC"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+            <circle cx="26" cy="30" r="4" fill="#D99F83" />
+            <circle cx="208" cy="150" r="4" fill="#A8BBA0" />
+            <path
+              d="M220 17v18m-9-9h18M15 192v13m-6-6h12"
+              stroke="#C7A766"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+          </svg>
         </div>
-      </motion.div>
+        <div className="auth-copy">
+          <span className="eyebrow light">A LITTLE SPACE TO DREAM</span>
+          <h1>
+            Some dreams
+            <br />
+            deserve a <i>second</i>
+            <br />
+            chance.
+          </h1>
+          <p>
+            Reconnect with the wishes you left behind. Discover what resonates,
+            and take one small step today.
+          </p>
+        </div>
+        <div className="auth-note">
+          <span>01</span> REFLECT <span>02</span> RECONNECT <span>03</span>{" "}
+          BEGIN
+        </div>
+      </section>
+      <section className="auth-panel">
+        <div className="auth-card">
+          <div className="mobile-brand brand">
+            <span className="brand-symbol">
+              <CloudSun size={20} />
+            </span>{" "}
+            WishEcho<span className="brand-dot">.</span>
+          </div>
+          <span className="eyebrow">YOUR LITTLE CORNER</span>
+          <h2>{isLogin ? "Welcome back." : "Make it yours."}</h2>
+          <p className="muted">
+            {isLogin
+              ? "Pick up where your dreams left off."
+              : "Start capturing wishes and exploring new goals."}
+          </p>
+          <form className="auth-form" onSubmit={submit}>
+            {!isLogin && (
+              <>
+                <label>
+                  Name
+                  <input
+                    autoComplete="name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    required
+                    placeholder="Your name"
+                  />
+                </label>
+                <label>
+                  Life stage
+                  <select
+                    value={ageRange}
+                    onChange={(e) => setAge(e.target.value as AgeRange)}
+                  >
+                    {Object.entries(ageRangeLabels).map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
+            <label>
+              Email
+              <input
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                placeholder="you@example.com"
+              />
+            </label>
+            <label>
+              Password
+              <input
+                type="password"
+                autoComplete={isLogin ? "current-password" : "new-password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                placeholder="••••••••"
+              />
+            </label>
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+            <button type="submit" className="primary wide" disabled={busy}>
+              {busy ? "Please wait…" : isLogin ? "Sign in" : "Create account"}
+              <ArrowRight size={17} />
+            </button>
+          </form>
+          <p className="auth-switch">
+            {isLogin ? "New here?" : "Already a member?"}{" "}
+            <button
+              onClick={() => {
+                setLogin(!isLogin);
+                setError("");
+              }}
+            >
+              {isLogin ? "Create an account" : "Sign in"}
+            </button>
+          </p>
+          <div className="separator">
+            <span />
+            or explore first
+            <span />
+          </div>
+          <button className="secondary wide" onClick={onDemo}>
+            <Sparkles size={17} /> Try the interactive demo{" "}
+            <ArrowRight size={17} />
+          </button>
+          <p className="fine-print">
+            No account needed. Uses fictional example data.
+          </p>
+        </div>
+      </section>
     </div>
   );
 }
